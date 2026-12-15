@@ -1,6 +1,7 @@
 # Data model
 
-Every EVTX record becomes one row of the `events` table (DuckDB, timestamps in **UTC**):
+Every EVTX record (and every line of a DocuTraceX Dynamic `timeline_<run>.jsonl`, see Getting started)
+becomes one row of the `events` table (DuckDB, timestamps in **UTC**):
 System fields as columns, the most useful EventData fields **promoted** to columns, every other
 EventData field in the `extra` JSON, and the whole record in `raw`.
 

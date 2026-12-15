@@ -1555,7 +1555,7 @@ INDEX_HTML = r"""<!doctype html>
    <div class="drop">
     <div class="row">
      <b style="font-size:13px">Load EVTX:</b>
-     <label class="muted">files<input type="file" id="files" accept=".evtx,.zip,.gz,.tar,.tgz" multiple></label>
+     <label class="muted">files<input type="file" id="files" accept=".evtx,.jsonl,.zip,.gz,.tar,.tgz" multiple></label>
      <label class="muted">or folder<input type="file" id="folder" webkitdirectory multiple></label>
      <button class="bigbtn" onclick="uploadFiles()">Upload and load</button>
      <button class="sec" onclick="clearPicks()">Clear selection</button>
@@ -1577,7 +1577,7 @@ INDEX_HTML = r"""<!doctype html>
      <progress id="prog" value="0" max="100" style="width:220px;display:none"></progress>
      <span id="ingmsg" class="muted"></span>
     </div>
-    <div class="muted">With <b>folder</b> you pick a directory and it uploads <b>the whole tree</b> (subfolders included); with <b>files</b>, loose <code>.evtx</code> or a <code>.zip</code>/<code>.tar.gz</code> (auto-extracted, <code>.evtx</code> found recursively). Non-EVTX files are skipped. EVTX timestamps are already UTC.</div>
+    <div class="muted">With <b>folder</b> you pick a directory and it uploads <b>the whole tree</b> (subfolders included); with <b>files</b>, loose <code>.evtx</code> or a <code>.zip</code>/<code>.tar.gz</code> (auto-extracted, <code>.evtx</code> found recursively). Non-EVTX files are skipped, except the <code>timeline_&lt;run&gt;.jsonl</code> of a DocuTraceX Dynamic run (loaded as Sysmon events, emulated times). EVTX timestamps are already UTC.</div>
    </div>
 
    <div class="drop" style="margin-top:12px">

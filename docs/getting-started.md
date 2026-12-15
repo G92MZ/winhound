@@ -56,6 +56,14 @@ The **Load** tab has three ways in:
   one large `.evtx`. Records are inserted in batches as they are read.
 - **Open a saved case** — reopen a `.duckdb` from `casos/` instantly, without ingesting again.
 
+!!! note "DocuTraceX Dynamic runs"
+    The `timeline_<run>.jsonl` that DocuTraceX exports for a Dynamic run (**Download the timeline**)
+    loads like an EVTX: each line becomes the Sysmon / PowerShell / Security / System event it stands for
+    (`source` = its real channel, host `docutracex-sandbox`), so the Explorer, the timeline and the Sigma
+    rules see it next to the case's real EVTX. Its times are **emulated**: the run's time plus the event's
+    order in milliseconds — the order is right, the time of day is not. `extra` keeps `TimeIsSimulated`,
+    `RunId` and `Tool` (filter with `extra->>'TimeIsSimulated'`).
+
 EVTX timestamps are already UTC, so there is no time-zone setting. Several hundred MB of EVTX
 ingest comfortably.
 
