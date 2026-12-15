@@ -12,6 +12,7 @@ import tempfile
 from typing import Iterator, Optional
 
 from . import compress
+from .dtx_timeline import is_dtx_timeline, iter_dtx
 from .evtx_parse import iter_evtx
 from .store import EventStore
 
@@ -20,7 +21,17 @@ _BATCH = 5000
 
 
 def _is_evtx(path: str) -> bool:
-    return path.lower().endswith(".evtx")
+    """Un .evtx, o la timeline de una ejecución dinámica de DocuTraceX (timeline_<run>.jsonl)."""
+    return path.lower().endswith(".evtx") or is_dtx_timeline(path)
+
+
+def _looks_like_log(name: str) -> bool:
+    """Por extensión (para contar sin abrir): .evtx o .jsonl de DocuTraceX."""
+    return name.lower().endswith((".evtx", ".jsonl", ".ndjson"))
+
+
+def _events(path: str):
+    return iter_dtx(path) if is_dtx_timeline(path) else iter_evtx(path)
 
 
 def ingest_file(store: EventStore, path: str,
@@ -40,7 +51,7 @@ def _insert_evtx(store: EventStore, path: str,
                  ts_from=None, ts_to=None) -> int:
     batch: list[tuple] = []
     total = 0
-    for ev in iter_evtx(path):
+    for ev in _events(path):
         batch.append(ev.as_row())
         if len(batch) >= _BATCH:
             total += store.insert_events(batch, ts_from=ts_from, ts_to=ts_to)
@@ -65,7 +76,7 @@ def _insert_evtx_streaming(store, path, label, bytes_done, filesize,
     batch: list[tuple] = []
     total = 0
     last_emit = 0
-    for ev in iter_evtx(path):
+    for ev in _events(path):
         batch.append(ev.as_row())
         if len(batch) >= _BATCH:
             inserted = store.insert_events(batch, ts_from=ts_from, ts_to=ts_to)
@@ -104,7 +115,7 @@ def count_files(path: str) -> int:
         return 1 if _is_evtx(path) or compress.is_archive(path) else 0
     total = 0
     for _root, _dirs, files in os.walk(path):
-        total += sum(1 for f in files if _is_evtx(f) or compress.is_archive(f))
+        total += sum(1 for f in files if _looks_like_log(f) or compress.is_archive(f))
     return total
 
 
@@ -112,7 +123,7 @@ def count_bytes(path: str) -> int:
     """Suma de tamaños en disco de los .evtx/archivos bajo `path` (denominador
     de progreso por bytes; no expande comprimidos)."""
     def _ok(f):
-        return _is_evtx(f) or compress.is_archive(f)
+        return _looks_like_log(f) or compress.is_archive(f)
     if os.path.isfile(path):
         if _ok(path):
             try:
