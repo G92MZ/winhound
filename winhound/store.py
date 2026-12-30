@@ -36,6 +36,14 @@ def _register_udfs(con) -> None:
         pass
 
 
+def _ip_sql(col: str) -> str:
+    """SQL: la IP de `col`, con las IPv4 escritas como IPv6 (::ffff:10.0.0.5) en
+    su forma IPv4, para que un mismo equipo cuente una sola vez. Solo para
+    agrupar y comparar: el valor del evento no se toca."""
+    return (f"regexp_replace({col}, "
+            r"'^(::|(0{1,4}:){5})ffff:(\d+\.\d+\.\d+\.\d+)$', '\3', 'i')")
+
+
 class EventStore:
     """Envuelve una conexión DuckDB con la tabla `events`.
 
@@ -740,8 +748,8 @@ class EventStore:
                 "SELECT min(ts), max(ts) FROM events WHERE ts IS NOT NULL").fetchone()
             n_ip = self._con.execute(
                 "SELECT count(DISTINCT x) FROM ("
-                "SELECT src_ip x FROM events WHERE src_ip IS NOT NULL "
-                "UNION SELECT dst_ip FROM events WHERE dst_ip IS NOT NULL)").fetchone()[0]
+                f"SELECT {_ip_sql('src_ip')} x FROM events WHERE src_ip IS NOT NULL "
+                f"UNION SELECT {_ip_sql('dst_ip')} FROM events WHERE dst_ip IS NOT NULL)").fetchone()[0]
             n_user = self._con.execute(
                 'SELECT count(DISTINCT "user") FROM events WHERE "user" IS NOT NULL').fetchone()[0]
             n_host = self._con.execute(
@@ -763,8 +771,8 @@ class EventStore:
                 f"SELECT {img} b, count(*) n FROM events "
                 "WHERE image IS NOT NULL AND image<>'' GROUP BY b ORDER BY n DESC LIMIT ?",
                 [top_n]).fetchall()
-            top_dst = self._con.execute(q_top.format(c="dst_ip"), [top_n]).fetchall()
-            top_src = self._con.execute(q_top.format(c="src_ip"), [top_n]).fetchall()
+            top_dst = self._con.execute(q_top.format(c=_ip_sql("dst_ip")), [top_n]).fetchall()
+            top_src = self._con.execute(q_top.format(c=_ip_sql("src_ip")), [top_n]).fetchall()
             hist = self._hist_adaptive()
         def pairs(rows):
             return [{"k": ("" if k is None else str(k)), "n": n} for k, n in rows]
@@ -884,8 +892,9 @@ class EventStore:
     def ip_detail(self, ip: str, samples: int = 10) -> dict[str, Any]:
         """Resumen de una IP (origen o destino): totales, primera/última vez,
         desglose por canal, logons fallidos (4625) y eventos de muestra."""
-        w = "(src_ip = ? OR dst_ip = ?)"
-        p = [ip, ip]
+        from .geoip import plain_ip
+        w = f"({_ip_sql('src_ip')} = ? OR {_ip_sql('dst_ip')} = ?)"
+        p = [plain_ip(ip)] * 2
         with self._lock:
             total = self._con.execute(
                 f"SELECT count(*) FROM events WHERE {w}", p).fetchone()[0]
@@ -921,11 +930,11 @@ class EventStore:
         with self._lock:
             return self._con.execute(
                 "SELECT ip, sum(n) n FROM ("
-                "  SELECT src_ip ip, count(*) n FROM events "
-                "WHERE src_ip IS NOT NULL AND src_ip<>'' GROUP BY src_ip "
+                f"  SELECT {_ip_sql('src_ip')} ip, count(*) n FROM events "
+                "WHERE src_ip IS NOT NULL AND src_ip<>'' GROUP BY 1 "
                 "  UNION ALL "
-                "  SELECT dst_ip ip, count(*) n FROM events "
-                "WHERE dst_ip IS NOT NULL AND dst_ip<>'' GROUP BY dst_ip"
+                f"  SELECT {_ip_sql('dst_ip')} ip, count(*) n FROM events "
+                "WHERE dst_ip IS NOT NULL AND dst_ip<>'' GROUP BY 1"
                 ") GROUP BY ip").fetchall()
 
     # ------------------------------------------------------------------
