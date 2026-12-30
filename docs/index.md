@@ -58,7 +58,7 @@ IOCs, triage marks and a one-click case report. **Everything runs locally and of
 
     ---
 
-    No cloud and no outbound calls, except the optional GeoIP download and the AI endpoint
+    No cloud and no outbound calls, except the GeoIP and Tor exit list downloads and the AI endpoint
     you configure yourself.
 
 </div>

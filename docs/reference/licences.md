@@ -21,6 +21,8 @@ Optional packages are installed by you with `pip`, not shipped in the repository
 
 - **GeoIP** — IP geolocation by [DB-IP](https://db-ip.com) (DB-IP Lite, CC BY 4.0), downloaded
   on demand into `geoip_data/`.
+- **Tor exit list** — published by the [Tor Project](https://check.torproject.org/torbulkexitlist),
+  downloaded into `geoip_data/`, not shipped.
 - **Sample EVTX** — [EVTX-ATTACK-SAMPLES](https://github.com/sbousseaden/EVTX-ATTACK-SAMPLES) by
   @sbousseaden, in `samples/evtx-attack-samples.zip`.
 - **Sigma and LOL rules** — none ship with WinHound; you load your own.

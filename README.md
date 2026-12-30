@@ -45,7 +45,7 @@ your cases and GeoIP data. Options, loading and cases in
 - 🔎 **Search** — one query language shared with Longanizer (`field=value` equal, `field:value` contains, `AND` / `OR` / `NOT`), facets, and click a cell to filter by it.
 - 🛡️ **Sigma and LOL** — your rules and LOLBAS / LOLDrivers / LOLRMM / HijackLibs / LOTTunnels packs, lookalike binaries and the case's ATT&CK coverage.
 - 🌲 **Hunting** — process trees, logons (Kerberos, NTLM, RDP), persistence, PowerShell script blocks, network.
-- 🧷 **IOCs** — indicators discovered in the data, and a sweep for the ones you paste; GeoIP / ASN for public IPs.
+- 🧷 **IOCs** — indicators discovered in the data, and a sweep for the ones you paste; GeoIP / ASN and Tor exit tags for public IPs.
 - 📌 **Triage and report** — mark events, then export a self-contained HTML case report.
 - 🤖 **AI and MCP** — ask about the case through your AI provider, a local model or an MCP client, read-only.
 
@@ -57,7 +57,7 @@ Point the loader straight at the `.zip`, or unzip it and load the folder.
 
 ## 📝 Principles
 
-- **Local and offline** — no cloud and no outbound calls, except the optional GeoIP download and the AI endpoint you configure.
+- **Local and offline** — no cloud and no outbound calls, except the GeoIP and Tor exit list downloads and the AI endpoint you configure.
 - **Your data stays yours** in `casos/` and `geoip_data/`, git-ignored and kept across updates.
 - **Bring your own rules** — WinHound ships no Sigma or LOL rules.
 - **No login** — the web UI has no authentication; keep it on a trusted network or use `--host 127.0.0.1`.

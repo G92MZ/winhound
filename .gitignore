@@ -6,4 +6,5 @@ __pycache__/
 casos/*
 !casos/.keep
 geoip_data/*.mmdb
+geoip_data/tor_exits.tsv*
 .DS_Store
