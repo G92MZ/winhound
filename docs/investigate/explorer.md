@@ -89,5 +89,8 @@ Two GeoIP columns, **ASN** and **Org/ISP**, are filled from the row's source IP 
 destination IP) once the ASN database is downloaded (see [Overview](overview.md)). They only
 fill for public IPs.
 
+A third one, **Tor**, shows when the source or destination IP is in the
+[Tor exit list](overview.md#tor-exit-nodes), with the dates it was seen there.
+
 Only visible columns are rendered and long cells are truncated (the full value is on hover), so
 the table stays fast with hundreds of thousands of events. **↧ CSV** exports the loaded rows.

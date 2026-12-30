@@ -107,6 +107,10 @@ def _ip_section(title: str, ips: list) -> str:
                              [x.get("country"), f"AS{x['asn']}" if x.get("asn") else None,
                               x.get("org")] if v)
             loc = f'<span class="tag ext">external</span> {_e(geo)}'
+            t = x.get("tor")
+            if t:
+                loc += (f' <span class="tag tor">Tor exit</span> <span class="muted">in lists '
+                        f'{_e(t["first_seen"])} → {_e(t["last_seen"])}</span>')
         else:
             loc = ""
         rows.append(f'<tr><td class="mono">{_e(x.get("k"))}</td>'
@@ -173,7 +177,7 @@ th{background:var(--panel2);position:sticky;top:0}
 .bf{display:block;height:100%;background:var(--accent);opacity:.85}
 .bn{font-family:var(--mono);color:var(--muted);min-width:42px;text-align:right}
 .tag{font-family:var(--mono);font-size:10px;border:1px solid var(--border);border-radius:4px;padding:1px 6px}
-.tag.int{color:#56d364;border-color:#3fb950}.tag.ext{color:#ff7b72;border-color:#f85149}
+.tag.tor{color:#d2a8ff;border-color:#a371f7}.tag.int{color:#56d364;border-color:#3fb950}.tag.ext{color:#ff7b72;border-color:#f85149}
 .mk{display:flex;gap:12px;align-items:flex-start;border-bottom:1px solid var(--border);padding:9px 0}
 .badge{font-family:var(--mono);font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px;border:1px solid var(--border);white-space:nowrap}
 .badge-pendiente{color:#e3b341;border-color:#e3b341}.badge-TP{color:#ff7b72;border-color:#f85149}
@@ -253,6 +257,7 @@ def build(meta: dict, dashboard: dict, sigma: Optional[dict],
 {_logons_section(logons or [])}
 {_ip_section('Top destination IPs', dashboard.get('top_dst_ip', []))}
 {_ip_section('Top source IPs', dashboard.get('top_src_ip', []))}
+{_ip_section('Tor exit nodes', dashboard.get('tor_ips', []))}
 {_marks_section(marks)}
 </main>
 <footer>&#128302; WinHound · report made by <b>gmzpt</b><br>
