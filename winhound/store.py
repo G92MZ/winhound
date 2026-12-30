@@ -6,10 +6,12 @@ import ipaddress
 import re
 import datetime as _dt
 import threading
+from collections import Counter
 from typing import Any, Optional
 
 import duckdb
 
+from .geoip import ip_forms, plain_ip
 from .query import compile_query, like_escape, norm_field
 from .schema import COLUMNS, COLUMN_NAMES
 
@@ -36,12 +38,22 @@ def _register_udfs(con) -> None:
         pass
 
 
-def _ip_sql(col: str) -> str:
-    """SQL: la IP de `col`, con las IPv4 escritas como IPv6 (::ffff:10.0.0.5) en
-    su forma IPv4, para que un mismo equipo cuente una sola vez. Solo para
-    agrupar y comparar: el valor del evento no se toca."""
-    return (f"regexp_replace({col}, "
-            r"'^(::|(0{1,4}:){5})ffff:(\d+\.\d+\.\d+\.\d+)$', '\3', 'i')")
+def _merge_ips(rows) -> list[tuple]:
+    """[(ip, n)] sumando las distintas formas de escribir la misma IP, de más a
+    menos. Solo para agrupar: el valor del evento no se toca."""
+    c: Counter = Counter()
+    for ip, n in rows:
+        c[plain_ip(ip)] += int(n)
+    return sorted(c.items(), key=lambda x: (-x[1], x[0]))
+
+
+def _like_any(col: str, value: str) -> tuple[str, list[str]]:
+    """Condición SQL «col contiene value»; si value es una IPv6, en cualquiera
+    de sus formas."""
+    forms = [f.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+             for f in ip_forms(value)]
+    return ("(" + " OR ".join([f"{col} ILIKE ? ESCAPE '\\'"] * len(forms)) + ")",
+            [f"%{f}%" for f in forms])
 
 
 class EventStore:
@@ -398,6 +410,9 @@ class EventStore:
                f"FROM events ev WHERE {cond} "
                f"AND {expr} IS NOT NULL AND CAST({expr} AS VARCHAR) <> '' "
                f"GROUP BY v ORDER BY n DESC, v LIMIT ?")
+        is_ip = bool(re.search(r"\b(src|dst)_ip\b", expr))
+        if is_ip:                            # junta las formas de una misma IP
+            sql = sql.replace(" ORDER BY n DESC, v LIMIT ?", "")
         with self._lock:
             matched = self._con.execute(
                 f"SELECT count(*) FROM events ev WHERE {cond}", params).fetchone()[0]
@@ -405,7 +420,10 @@ class EventStore:
                 f"SELECT count(DISTINCT CAST({expr} AS VARCHAR)) FROM events ev "
                 f"WHERE {cond} AND {expr} IS NOT NULL AND CAST({expr} AS VARCHAR)<>''",
                 params).fetchone()[0]
-            rows = self._con.execute(sql, params + [int(limit)]).fetchall()
+            rows = self._con.execute(sql, params if is_ip else params + [int(limit)]).fetchall()
+        if is_ip:
+            rows = _merge_ips(rows)
+            distinct, rows = len(rows), rows[:int(limit)]
         return {"field": field, "matched": matched, "distinct": distinct,
                 "values": [{"value": r[0], "count": r[1]} for r in rows]}
 
@@ -746,10 +764,6 @@ class EventStore:
             total = self._con.execute("SELECT count(*) FROM events").fetchone()[0]
             tmin, tmax = self._con.execute(
                 "SELECT min(ts), max(ts) FROM events WHERE ts IS NOT NULL").fetchone()
-            n_ip = self._con.execute(
-                "SELECT count(DISTINCT x) FROM ("
-                f"SELECT {_ip_sql('src_ip')} x FROM events WHERE src_ip IS NOT NULL "
-                f"UNION SELECT {_ip_sql('dst_ip')} FROM events WHERE dst_ip IS NOT NULL)").fetchone()[0]
             n_user = self._con.execute(
                 'SELECT count(DISTINCT "user") FROM events WHERE "user" IS NOT NULL').fetchone()[0]
             n_host = self._con.execute(
@@ -771,15 +785,19 @@ class EventStore:
                 f"SELECT {img} b, count(*) n FROM events "
                 "WHERE image IS NOT NULL AND image<>'' GROUP BY b ORDER BY n DESC LIMIT ?",
                 [top_n]).fetchall()
-            top_dst = self._con.execute(q_top.format(c=_ip_sql("dst_ip")), [top_n]).fetchall()
-            top_src = self._con.execute(q_top.format(c=_ip_sql("src_ip")), [top_n]).fetchall()
+            dst_all = _merge_ips(self._con.execute(
+                "SELECT dst_ip, count(*) FROM events "
+                "WHERE dst_ip IS NOT NULL AND dst_ip<>'' GROUP BY 1").fetchall())
+            src_all = _merge_ips(self._con.execute(
+                "SELECT src_ip, count(*) FROM events "
+                "WHERE src_ip IS NOT NULL AND src_ip<>'' GROUP BY 1").fetchall())
             hist = self._hist_adaptive()
         def pairs(rows):
             return [{"k": ("" if k is None else str(k)), "n": n} for k, n in rows]
         return {
             "total": total,
             "ts_min": _jsonable(tmin), "ts_max": _jsonable(tmax),
-            "distinct": {"ip": n_ip, "user": n_user, "host": n_host,
+            "distinct": {"ip": len({k for k, _ in dst_all + src_all}), "user": n_user, "host": n_host,
                          "file": n_file, "source": len(by_source)},
             "by_source": pairs(by_source),
             "level": pairs(lvl),
@@ -788,8 +806,8 @@ class EventStore:
             "top_host": pairs(top_host),
             "top_logon": pairs(top_logon),
             "top_image": pairs(top_img),
-            "top_dst_ip": pairs(top_dst),
-            "top_src_ip": pairs(top_src),
+            "top_dst_ip": pairs(dst_all[:top_n]),
+            "top_src_ip": pairs(src_all[:top_n]),
             "hist": [{"h": _jsonable(h), "n": n} for h, n in hist],
         }
 
@@ -892,9 +910,10 @@ class EventStore:
     def ip_detail(self, ip: str, samples: int = 10) -> dict[str, Any]:
         """Resumen de una IP (origen o destino): totales, primera/última vez,
         desglose por canal, logons fallidos (4625) y eventos de muestra."""
-        from .geoip import plain_ip
-        w = f"({_ip_sql('src_ip')} = ? OR {_ip_sql('dst_ip')} = ?)"
-        p = [plain_ip(ip)] * 2
+        forms = ip_forms(plain_ip(ip), exact=True)
+        marks = ", ".join("?" * len(forms))
+        w = f"(lower(split_part(src_ip, '%', 1)) IN ({marks}) OR lower(split_part(dst_ip, '%', 1)) IN ({marks}))"
+        p = forms * 2
         with self._lock:
             total = self._con.execute(
                 f"SELECT count(*) FROM events WHERE {w}", p).fetchone()[0]
@@ -928,14 +947,11 @@ class EventStore:
         """(ip, nº eventos) para TODAS las IPs (origen+destino) para agrupar por
         ISP/país."""
         with self._lock:
-            return self._con.execute(
-                "SELECT ip, sum(n) n FROM ("
-                f"  SELECT {_ip_sql('src_ip')} ip, count(*) n FROM events "
+            return _merge_ips(self._con.execute(
+                "SELECT src_ip, count(*) FROM events "
                 "WHERE src_ip IS NOT NULL AND src_ip<>'' GROUP BY 1 "
-                "  UNION ALL "
-                f"  SELECT {_ip_sql('dst_ip')} ip, count(*) n FROM events "
-                "WHERE dst_ip IS NOT NULL AND dst_ip<>'' GROUP BY 1"
-                ") GROUP BY ip").fetchall()
+                "UNION ALL SELECT dst_ip, count(*) FROM events "
+                "WHERE dst_ip IS NOT NULL AND dst_ip<>'' GROUP BY 1").fetchall())
 
     # ------------------------------------------------------------------
     # Lookalike / masquerading: nombres de binario (basename de Image) con
@@ -1244,7 +1260,8 @@ class EventStore:
         if user and str(user).strip():
             _like("usr", user)
         if src_ip and str(src_ip).strip():
-            _like("sip", src_ip)
+            c, ps = _like_any("sip", str(src_ip).strip())
+            conds.append(c); params.extend(ps)
         if workstation and str(workstation).strip():
             _like("ws", workstation)
         if auth and str(auth).strip():
@@ -1565,22 +1582,20 @@ class EventStore:
                 io = (raw_ioc or "").strip()
                 if not io:
                     continue
-                esc = (io.replace("\\", "\\\\").replace("%", "\\%")
-                         .replace("_", "\\_"))
-                like = f"%{esc}%"
+                cond, likes = _like_any(self._IOC_TEXT, io)
                 total = self._con.execute(
                     f"SELECT count(*) FROM events "
-                    f"WHERE {self._IOC_TEXT} ILIKE ? ESCAPE '\\'",
-                    [like]).fetchone()[0]
+                    f"WHERE {cond}",
+                    likes).fetchone()[0]
                 rows = []
                 if total:
                     rows = self._con.execute(
                         "SELECT id, ts, source, eid, host, \"user\", "
                         "coalesce(image, target_filename, image_loaded, "
                         "command_line, message, '') AS detail "
-                        f"FROM events WHERE {self._IOC_TEXT} ILIKE ? ESCAPE '\\' "
+                        f"FROM events WHERE {cond} "
                         "ORDER BY ts NULLS LAST, id LIMIT ?",
-                        [like, per]).fetchall()
+                        [*likes, per]).fetchall()
                 out.append({"ioc": io, "count": total,
                             "hits": [{"id": r[0], "ts": _jsonable(r[1]),
                                       "source": r[2], "eid": r[3], "host": r[4],
@@ -1620,8 +1635,9 @@ class EventStore:
         if image and str(image).strip():
             conds.append("app ILIKE ?"); params.append(f"%{str(image).strip()}%")
         if ip and str(ip).strip():
-            conds.append("(sip ILIKE ? OR dip ILIKE ? OR hostn ILIKE ?)")
-            p = f"%{str(ip).strip()}%"; params += [p, p, p]
+            parts = [_like_any(c, str(ip).strip()) for c in ("sip", "dip", "hostn")]
+            conds.append("(" + " OR ".join(c for c, _ in parts) + ")")
+            params += [x for _, ps in parts for x in ps]
         if port and str(port).strip():
             conds.append("(CAST(sport AS VARCHAR)=? OR CAST(dport AS VARCHAR)=?)")
             params += [str(port).strip(), str(port).strip()]
